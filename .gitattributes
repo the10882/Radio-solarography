@@ -1,0 +1,4 @@
+# Shell-скрипты должны всегда иметь LF в репозитории и при checkout:
+# с CRLF они не запускаются на Linux/Raspberry Pi
+# ("/usr/bin/env bash^M: bad interpreter").
+*.sh text eol=lf
