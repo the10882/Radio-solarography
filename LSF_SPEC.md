@@ -383,7 +383,7 @@ for i in range(n):
 |---|---|---|
 | Writer | `src/LsfWriter.cpp` / `.h` | C++17; заголовок, строки, sidecar |
 | Генератор (CLI) | `src/main.cpp` | программа `radio_solarography` |
-| Спектр | `src/FftAnalyzer.cpp`, `FFT/ExactFFT.c` | окно BLACKMAN-HARRIS 92 дБ (прил. C) |
+| Спектр | `src/FftAnalyzer.cpp`, `src/ExactFFT.c` | окно BLACKMAN-HARRIS 92 дБ (прил. C) |
 | Агрегация | `src/SpectrumAggregator.cpp` | Mean / MaxHold / Percentile |
 | Читатель / проверка | `check_lsf.py` | Python 3, только stdlib |
 
@@ -443,7 +443,7 @@ big-endian требуется побайтовая перестановка. Р�
 ## Приложение C. Окно BLACKMAN-HARRIS 92 дБ
 
 Четырёхчленное окно Blackman-Harris; в ExactFFT — тип `BLACKMAN_HARRIS_92dbPS`
-(перечисление `CosTW`). Коэффициенты (`FFT/ExactFFT.c`):
+(перечисление `CosTW`). Коэффициенты (`src/ExactFFT.c`):
 
 ```
 a0 = 0.35875;  a1 = 0.48829;  a2 = 0.14128;  a3 = 0.01168;  ad = 1.0

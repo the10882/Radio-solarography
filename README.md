@@ -3,7 +3,7 @@
 Демон записи спектральных сессий с RTL-SDR в бинарный формат **LSF v1**.
 
 Программа захватывает IQ-поток (librtlsdr), строит спектральные кадры через
-ExactFFT (`FFT\ExactFFT.c`, окно **BLACKMAN_HARRIS_92dBPS**), агрегирует их
+ExactFFT (`src\ExactFFT.c`, окно **BLACKMAN_HARRIS_92dBPS**), агрегирует их
 за окно накопления и непрерывно дописывает результат в LSF-файл.
 Единственный режим работы — запись сессии; все параметры задаются в
 командной строке.
@@ -12,7 +12,7 @@ ExactFFT (`FFT\ExactFFT.c`, окно **BLACKMAN_HARRIS_92dBPS**), агрегир
 
 Згода Алексей Викторович, позывной **UB3DXV**.
 
-Библиотека ExactFFT (`FFT\`) — Дробанов Артём Федорович, позывной **R1QAE**.
+Библиотека ExactFFT (`src\ExactFFT.c/.h`) — Дробанов Артём Федорович, позывной **R1QAE**.
 
 ## Возможности
 
@@ -39,14 +39,15 @@ src\SpectrumAggregator.h/.cpp- агрегация спектров за окно
                                (Mean/MaxHold/Percentile)
 src\LsfWriter.h/.cpp         - writer файла LSF v1 (заголовок 64 байта +
                                поток float32, sidecar .json)
+src\ExactFFT.c/.h            - библиотека ExactFFT (в .h добавлен guard
+                               #ifndef __cplusplus для совместимости с C++)
 src\main.cpp                 - CLI: запись LSF-сессии (единственный режим)
 check_lsf.py                 - проверка/чтение файла LSF из Python (stdlib)
 LSF_SPEC.md                    - полная спецификация формата LSF v1
-FFT\ExactFFT.c/.h            - библиотека ExactFFT (в .h добавлен guard
-                               #ifndef __cplusplus для совместимости с C++)
 third_party\Library\         - librtlsdr 2.0.3 + libusb 1.0.30 (win-64,
                                conda-forge) + MSVC runtime DLL: include\,
-                               lib\rtlsdr.lib, bin\*.dll
+                               lib\rtlsdr.lib, bin\*.dll (в репозиторий
+                               НЕ коммитится - см. раздел "Сборка")
 third_party\fetch_deps.py    - скрипт повторного скачивания зависимостей
 build.ps1                    - скрипт сборки (mingw-w64 / w64devkit)
 bin\                         - готовый exe и DLL
@@ -60,6 +61,21 @@ bin\                         - готовый exe и DLL
 - **Чтение LSF:** Python 3 (только стандартная библиотека).
 
 ## Сборка
+
+1. **Зависимости** (каталог `third_party\Library` в репозитории отсутствует):
+
+   ```powershell
+   pip install zstandard        # нужен один раз для распаковки .conda
+   python third_party\fetch_deps.py
+   ```
+
+   Скрипт скачает и распакует rtl-sdr 2.0.3 и libusb 1.0.30 (win-64,
+   conda-forge) с проверкой SHA256. **MSVC runtime DLL** (`msvcp140.dll`,
+   `vcruntime140.dll`, `vcruntime140_1.dll`) скрипт не скачивает — их нужно
+   положить в `third_party\Library\bin` вручную (например, из состава
+   VC++ Redistributable или из `C:\Windows\System32`).
+
+2. **Компиляция:**
 
 Требуется mingw-w64 (g++/gcc): либо в `PATH`, либо укажите каталог
 тулчейна ключом `-ToolchainDir`:

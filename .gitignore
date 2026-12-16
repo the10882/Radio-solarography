@@ -12,5 +12,15 @@ VS_C.dump/
 *.lsf
 *.log
 
+# Сторонние зависимости (librtlsdr + libusb + MSVC runtime).
+# В репозиторий не коммитятся: восстанавливаются скриптом
+# third_party\fetch_deps.py (см. README).
+/third_party/Library/
+
+# Библиотеки и DLL
+*.dll
+*.lib
+*.a
+
 # Python
 __pycache__/

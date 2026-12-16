@@ -50,14 +50,13 @@ New-Item -ItemType Directory -Force -Path (Join-Path $root "bin")   | Out-Null
 #---- 1. Библиотека ExactFFT (чистый C).
 #        -include time.h: в ExactFFT.c используется time() без включения заголовка
 & $gcc -c -O2 -include time.h -o (Join-Path $root "build\ExactFFT.o") `
-      (Join-Path $root "FFT\ExactFFT.c")
+      (Join-Path $root "src\ExactFFT.c")
 if ($LASTEXITCODE -ne 0) { throw "Ошибка компиляции ExactFFT.c" }
 
 #---- 2. Модули C++
 foreach ($src in @("SdrSource", "FftAnalyzer", "SpectrumAggregator", "LsfWriter", "main")) {
     & $gxx -c -O2 -std=c++17 -Wall -Wextra `
            -I (Join-Path $root "src") `
-           -I (Join-Path $root "FFT") `
            -I (Join-Path $tp "include") `
            -o (Join-Path $root "build\$src.o") `
            (Join-Path $root "src\$src.cpp")
