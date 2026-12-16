@@ -16,6 +16,12 @@
 |     метаинформацию и пишется при close().                             |
 +----------------------------------------------------------------------*/
 
+//- 64-битные файловые смещения на 32-битных системах (файлы > 2 ГБ):
+//- должно быть определено ДО включения любых заголовков
+#if !defined(_WIN32) && !defined(_FILE_OFFSET_BITS)
+#define _FILE_OFFSET_BITS 64
+#endif
+
 #include "LsfWriter.h"
 
 #include <cinttypes>
@@ -71,12 +77,18 @@ bool LsfWriter::open(const std::string& path, const LsfConfig& cfg)
 
     //- Защита от затирания предыдущей сессии: непустой файл не трогаем.
     //- 64-битный размер: на Windows ftell()/long - 32-битные, и файл
-    //- больше 2 ГБ (долгие сессии) был бы ошибочно признан пустым
+    //- больше 2 ГБ (долгие сессии) был бы ошибочно признан пустым.
+    //- На POSIX - fseeko/ftello (+ _FILE_OFFSET_BITS=64 выше).
     FILE* probe = fopen(path.c_str(), "rb");
     if(probe != NULL)
     {
+#ifdef _WIN32
         _fseeki64(probe, 0, SEEK_END);
-        __int64 sz = _ftelli64(probe);
+        long long sz = _ftelli64(probe);
+#else
+        fseeko(probe, 0, SEEK_END);
+        long long sz = (long long)ftello(probe);
+#endif
         fclose(probe);
         if(sz > 0)
         {
