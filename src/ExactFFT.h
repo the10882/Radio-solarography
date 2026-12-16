@@ -25,7 +25,11 @@
 #ifdef DUMP_MODE
 
  #include <stdio.h>
- #include <direct.h>
+ #ifdef _WIN32
+  #include <direct.h>     // Windows: mkdir(path)
+ #else
+  #include <sys/stat.h>   // POSIX: mkdir(path, mode)
+ #endif
 
 #endif
 
@@ -35,7 +39,9 @@
 
  // Константы
  //                              3.14159265358979323846264338328
+ #ifndef M_PI                  // glibc math.h может уже определить M_PI
  #define M_PI                    3.14159265358979323846 //..264338328
+ #endif
  #define M_2PI                   2 * M_PI
  #define FLOAT_MIN               3.4E-38 // Допустимый минимум для операций float
  #define MAX_FFT_DIFF            1E-7    // Максимальная погрешность FFT

@@ -44,8 +44,11 @@
 //- в PowerShell/CMD отображалась корректно без ручного
 //- "chcp 65001". Если консоли нет (вывод перенаправлен) -
 //- просто возвращает ошибку, что нас не волнует.
+//- На Linux не нужно: терминал уже работает в UTF-8.
 //---------------------------------------------
+#ifdef _WIN32
 extern "C" int __stdcall SetConsoleOutputCP(unsigned int codePage);
+#endif
 
 //---------------------------------------------
 //- Константы задачи
@@ -110,8 +113,10 @@ static bool parseDouble(const char* s, double* out)
 //---------------------------------------------
 int main(int argc, char* argv[])
 {
+#ifdef _WIN32
     //- Кодировка консоли - UTF-8 (иначе кириллица в PS/CMD - абракадабра)
     SetConsoleOutputCP(65001); // CP_UTF8
+#endif
 
     SdrConfig   cfg;
     bool        haveFreq   = false;
@@ -257,9 +262,12 @@ int main(int argc, char* argv[])
 
     //- Реакция на Ctrl+C / Ctrl+Break (SIGBREAK - стандартная клавиша
     //- остановки консольных приложений Windows; без неё процесс,
-    //- получивший Ctrl+Break, аварийно завершается без sidecar .json)
+    //- получивший Ctrl+Break, аварийно завершается без sidecar .json).
+    //- На Linux SIGBREAK отсутствует: достаточно SIGINT (Ctrl+C) и SIGTERM.
     signal(SIGINT,    onSignal);
+#ifdef _WIN32
     signal(SIGBREAK,  onSignal);
+#endif
     signal(SIGTERM,   onSignal);
 
     //- Открытие источника

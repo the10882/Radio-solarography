@@ -12,7 +12,35 @@
  #define _exactfft_c
 
  #include "ExactFFT.h"
- #include "Windows.h"
+ #include <time.h>
+
+ #ifdef _WIN32
+   #include <windows.h>
+ #else
+   //---------------------------------------------
+   //- Совместимостный слой для не-Windows (Linux / Raspberry Pi):
+   //- замена QueryPerformanceFrequency / QueryPerformanceCounter
+   //- на clock_gettime(CLOCK_MONOTONIC), чтобы остальной код
+   //- библиотеки (SelfTest) оставался без изменений.
+   //---------------------------------------------
+   #ifndef LARGE_INTEGER
+   typedef struct { long long QuadPart; } LARGE_INTEGER;
+   #endif
+
+   static void QueryPerformanceFrequency(LARGE_INTEGER* lpFrequency)
+   {
+       //- Наносекундная шкала (как QPC на x64 Windows)
+       lpFrequency->QuadPart = 1000000000LL;
+   }
+
+   static void QueryPerformanceCounter(LARGE_INTEGER* lpPerfCount)
+   {
+       struct timespec ts;
+       clock_gettime(CLOCK_MONOTONIC, &ts);
+       lpPerfCount->QuadPart = (long long)ts.tv_sec * 1000000000LL
+                             + (long long)ts.tv_nsec;
+   }
+ #endif
 
  extern enum CosTW;
 
@@ -31,7 +59,11 @@
      if(dirName != NULL)
      {
         strcpy(path, dirName);
+        #ifdef _WIN32
         strcat(path, "\\");
+        #else
+        strcat(path, "/");   // POSIX-разделитель
+        #endif
         strcat(path, fileName);
 
      } else
@@ -411,7 +443,11 @@
 
 #ifdef DUMP_MODE
 
+     #ifdef _WIN32
      mkdir(DUMP_NAME);
+     #else
+     mkdir(DUMP_NAME, 0755); // POSIX mkdir требует режим прав
+     #endif
 
      DumpInt(fftObj->FFT_P,     fftObj->NN,     DUMP_NAME, "FFT_P.int32");
      DumpInt(fftObj->FFT_PP,    fftObj->NNPoly, DUMP_NAME, "FFT_PP.int32");

@@ -50,6 +50,7 @@ third_party\Library\         - librtlsdr 2.0.3 + libusb 1.0.30 (win-64,
                                НЕ коммитится - см. раздел "Сборка")
 third_party\fetch_deps.py    - скрипт повторного скачивания зависимостей
 build.ps1                    - скрипт сборки (mingw-w64 / w64devkit)
+build.sh                      - скрипт сборки для Linux / Raspberry Pi (gcc)
 bin\                         - готовый exe и DLL
 ```
 
@@ -57,10 +58,15 @@ bin\                         - готовый exe и DLL
 
 - **Железо:** любой RTL-SDR (RTL2832U + тюнер); драйвер устройства —
   Zadig → WinUSB/libusbK (как для обычного rtl-sdr).
-- **Сборка:** mingw-w64 (w64devkit); пути к g++ настраиваются в `build.ps1`.
+- **Сборка (Windows):** mingw-w64 (w64devkit); пути к g++ настраиваются
+  в `build.ps1`.
+- **Сборка (Linux / Raspberry Pi):** gcc/g++ + `librtlsdr-dev`; скрипт
+  `build.sh` (см. раздел «Сборка»).
 - **Чтение LSF:** Python 3 (только стандартная библиотека).
 
 ## Сборка
+
+### Windows
 
 1. **Зависимости** (каталог `third_party\Library` в репозитории отсутствует):
 
@@ -89,6 +95,32 @@ powershell -ExecutionPolicy Bypass -File build.ps1 -ToolchainDir C:\w64devkit\bi
 Результат: `bin\radio_solarography.exe` + все DLL из `third_party\Library\bin`
 (`rtlsdr.dll`, `libusb-1.0.dll` и MSVC runtime: `msvcp140.dll`,
 `vcruntime140.dll`, `vcruntime140_1.dll` — нужны DLL-кам librtlsdr/libusb).
+
+### Linux / Raspberry Pi
+
+Зависимости (Debian / Raspberry Pi OS / Ubuntu):
+
+```bash
+sudo apt update
+sudo apt install build-essential librtlsdr-dev
+```
+
+Сборка — системная librtlsdr вместо `third_party\Library`:
+
+```bash
+./build.sh
+```
+
+Результат: `bin/radio_solarography` (без `.exe`). Запуск — так же,
+только путь к бинарнику без расширения:
+
+```bash
+./bin/radio_solarography --freq 100000000 --rate 2048000
+```
+
+Windows-специфичный код ExactFFT и консоли спрятан под `#ifdef _WIN32`,
+поэтому одни и те же исходники собираются обеими системами
+(`build.ps1` — Windows/mingw-w64, `build.sh` — Linux/gcc).
 
 ## Быстрый запуск
 
