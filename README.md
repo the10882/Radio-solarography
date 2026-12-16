@@ -102,8 +102,13 @@ powershell -ExecutionPolicy Bypass -File build.ps1 -ToolchainDir C:\w64devkit\bi
 
 ```bash
 sudo apt update
-sudo apt install build-essential librtlsdr-dev
+sudo apt install build-essential librtlsdr-dev libatomic1
 ```
+
+`libatomic1` нужна на **32-битных** системах (Raspberry Pi OS 32-bit): там
+64-битные атомарные операции не выполняются аппаратно и выносятся GCC в
+эту библиотеку. На 64-битных (aarch64/x86_64) она не требуется — `build.sh`
+подхватывает её только если найдена.
 
 Сборка — системная librtlsdr вместо `third_party\Library`:
 
