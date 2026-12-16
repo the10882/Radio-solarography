@@ -27,6 +27,9 @@
 LsfWriter::LsfWriter()
     : startUnixMs_(0)
     , rowsWritten_(0)
+    , lastRowPartial_(false)
+    , lastRowFrames_(0)
+    , lastRowDurationMs_(0)
     , file_(NULL)
 {
 }
@@ -43,9 +46,50 @@ LsfWriter::~LsfWriter()
 //------------------------------------------------------------------------------
 bool LsfWriter::open(const std::string& path, const LsfConfig& cfg)
 {
+    //- Валидация параметров по спеке LSF v1 (§10): не допускаем заголовок,
+    //- по которому читатель поделит на 0 или не сможет интерпретировать
+    if(cfg.fftSize < 64 || (cfg.fftSize & (cfg.fftSize - 1)) != 0)
+    {
+        lastError_ = "fft_size должен быть степенью двойки >= 64";
+        return false;
+    }
+    if(cfg.sampleRateHz == 0)
+    {
+        lastError_ = "sample_rate_hz должен быть > 0";
+        return false;
+    }
+    if(cfg.accumulationMs == 0)
+    {
+        lastError_ = "accumulation_ms должен быть > 0";
+        return false;
+    }
+    if(cfg.aggType > 2)
+    {
+        lastError_ = "agg_type вне диапазона 0..2";
+        return false;
+    }
+
+    //- Защита от затирания предыдущей сессии: непустой файл не трогаем.
+    //- 64-битный размер: на Windows ftell()/long - 32-битные, и файл
+    //- больше 2 ГБ (долгие сессии) был бы ошибочно признан пустым
+    FILE* probe = fopen(path.c_str(), "rb");
+    if(probe != NULL)
+    {
+        _fseeki64(probe, 0, SEEK_END);
+        __int64 sz = _ftelli64(probe);
+        fclose(probe);
+        if(sz > 0)
+        {
+            lastError_ = "файл уже существует и не пуст: " + path +
+                         " (укажите другое имя --out или удалите файл)";
+            return false;
+        }
+    }
+
     cfg_   = cfg;
     path_  = path;
     lastError_.clear();
+    sidecarPath_.clear();
 
     FILE* f = fopen(path.c_str(), "wb");
     if(f == NULL)
@@ -82,6 +126,9 @@ bool LsfWriter::open(const std::string& path, const LsfConfig& cfg)
     fflush((FILE*)file_);
 
     rowsWritten_ = 0;
+    lastRowPartial_ = false;
+    lastRowFrames_ = 0;
+    lastRowDurationMs_ = 0;
     return true;
 }
 
@@ -118,6 +165,17 @@ bool LsfWriter::writeRow(const double* magDb, int N)
     fflush((FILE*)file_);
     ++rowsWritten_;
     return true;
+}
+
+//------------------------------------------------------------------------------
+//- Отметка: последняя записанная строка получена из неполного окна
+//- (накопление прервано остановкой). Факт уходит в sidecar .json.
+//------------------------------------------------------------------------------
+void LsfWriter::markLastRowPartial(uint64_t frames, uint64_t durationMs)
+{
+    lastRowPartial_   = true;
+    lastRowFrames_    = frames;
+    lastRowDurationMs_ = durationMs;
 }
 
 //------------------------------------------------------------------------------
@@ -191,6 +249,11 @@ bool LsfWriter::writeSidecar()
     fprintf(f, "  \"header_size_bytes\": %u,\n", HEADER_SIZE);
     fprintf(f, "  \"row_size_bytes\": %u,\n", cfg_.fftSize * 4u);
     fprintf(f, "  \"rows_written\": %" PRIu64 ",\n", rowsWritten_);
+    if(lastRowPartial_)
+        fprintf(f, "  \"last_row_partial\": true,\n"
+                   "  \"last_row_frames\": %" PRIu64 ",\n"
+                   "  \"last_row_duration_ms\": %" PRIu64 ",\n",
+                lastRowFrames_, lastRowDurationMs_);
     fprintf(f, "  \"center_freq_hz\": %" PRIu64 ",\n", cfg_.centerFreqHz);
     fprintf(f, "  \"sample_rate_hz\": %" PRIu64 ",\n", cfg_.sampleRateHz);
     fprintf(f, "  \"fft_size\": %u,\n", cfg_.fftSize);

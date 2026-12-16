@@ -5,10 +5,14 @@
  |  purpose:    Обёртка ExactFFT для спектрального анализа IQ-потока    |
  +----------------------------------------------------------------------*/
 
-#include "FftAnalyzer.h"
-
+//- ВАЖНО: стандартные заголовки подключаем ДО "FftAnalyzer.h":
+//- ExactFFT.h определяет макросы min/max, которые ломают
+//- последующее развёртывание <string>/<stdexcept> в C++.
 #include <cmath>
 #include <cstring>
+#include <stdexcept>
+
+#include "FftAnalyzer.h"
 
 FftAnalyzer::FftAnalyzer(int N, int cosTW)
     : N_(N)
@@ -17,6 +21,10 @@ FftAnalyzer::FftAnalyzer(int N, int cosTW)
 {
     //---- Конструктор ExactFFT: обычное (не полифазное) комплексное FFT
     fft_ = CFFT_Constructor_Cosine(N_, cosTW_, NOT_USING_POLYPHASE);
+    if(fft_ == NULL)
+        throw std::invalid_argument(
+            "CFFT_Constructor_Cosine(): не удалось создать объект FFT "
+            "(проверьте N и тип окна)");
 
     fftS_.resize((size_t)N_ << 1);   // re/im, чередование
     fftT_.resize((size_t)N_ << 1);
@@ -40,6 +48,13 @@ void FftAnalyzer::processIQ(const uint8_t* iq, size_t nComplex, double* magDb)
     {
         fftS_[(i << 1) + 0] = ((double)iq[(i << 1) + 0] - 127.5) / 128.0;  // Re (I)
         fftS_[(i << 1) + 1] = ((double)iq[(i << 1) + 1] - 127.5) / 128.0;  // Im (Q)
+    }
+    //- Хвост короткого кадра обнуляем: иначе в спектр попадут
+    //- устаревшие отсчёты предыдущего кадра
+    for(size_t i = count; i < (size_t)N_; ++i)
+    {
+        fftS_[(i << 1) + 0] = 0.0;
+        fftS_[(i << 1) + 1] = 0.0;
     }
 
     //---- Прямой проход ExactFFT:

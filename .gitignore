@@ -11,3 +11,6 @@ VS_C.dump/
 # Файлы сессий и журналы
 *.lsf
 *.log
+
+# Python
+__pycache__/

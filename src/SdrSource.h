@@ -11,6 +11,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
@@ -36,6 +37,13 @@ struct SdrConfig {
 //- rtlsdr_read_sync() и складывает их в безголовый (overwrite)
 //- кольцевой буфер. Потребитель забирает целые кадры via readFrame().
 //- Формат кадра: чередующиеся байты I/Q (uint8), как отдаёт librtlsdr.
+//-
+//- ВНИМАНИЕ: политика «вытеснять старые» означает, что при переполнении
+//- кольца (потребитель не успевает) содержимое отданного кадра может быть
+//- не только устаревшим, но и частично перезаписанным свежими отсчётами.
+//- Если такой перегон произошёл во время readFrame(), tail_ догоняет head_
+//- (повторного чтения не будет), а потерянные байты учитываются в
+//- bytesDropped().
 //---------------------------------------------
 class SdrSource {
 public:
@@ -59,12 +67,22 @@ public:
     bool readFrame(uint8_t* dst, size_t nComplex, int timeoutMs = 3000);
 
     bool     isRunning()     const { return running_.load(std::memory_order_acquire); }
+    // true, если поток-читалка завершился из-за ошибки чтения устройства
+    bool     readerFailed()  const { return readerFailed_.load(std::memory_order_acquire); }
     uint64_t framesDelivered() const { return framesDelivered_; }
     uint64_t bytesDropped()   const { return bytesDropped_.load(std::memory_order_relaxed); }
-    const std::string& lastError() const { return lastError_; }
+    // Возвращает копию под мьютексом: lastError_ может писаться потоком-читалкой
+    std::string lastError() const
+    {
+        std::lock_guard<std::mutex> lk(errMtx_);
+        return lastError_;
+    }
 
     // Фактически выставленная частота (после open()), Гц
     uint64_t actualCenterFreqHz() const { return actualCenterFreq_; }
+    // Фактическая частота дискретизации (после open()), Гц;
+    // может отличаться от запрошенной из-за квантования тюнера
+    uint32_t actualSampleRateHz() const { return actualSampleRate_; }
 
 private:
     void readerLoop();
@@ -79,13 +97,16 @@ private:
 
     std::atomic<bool> running_;
     std::atomic<bool> stopRequested_;
+    std::atomic<bool> readerFailed_;          // ошибка потока-читалки (после setError!)
     std::atomic<uint64_t> bytesDropped_;
     uint64_t framesDelivered_;
 
     std::thread reader_;
     SdrConfig   cfg_;
     uint64_t    actualCenterFreq_;
+    uint32_t    actualSampleRate_;
     std::string lastError_;
+    mutable std::mutex errMtx_;               // защищает lastError_
 };
 
 #endif

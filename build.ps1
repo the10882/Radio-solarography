@@ -21,6 +21,8 @@ param(
 )
 
 $ErrorActionPreference = "Continue"
+#---- Любая незапланированная ошибка (throw) -> явный exit 1
+trap { Write-Host "ОШИБКА: $_" -ForegroundColor Red; exit 1 }
 $root = $PSScriptRoot
 $tp   = Join-Path $root "third_party\Library"
 
@@ -53,7 +55,7 @@ if ($LASTEXITCODE -ne 0) { throw "Ошибка компиляции ExactFFT.c" 
 
 #---- 2. Модули C++
 foreach ($src in @("SdrSource", "FftAnalyzer", "SpectrumAggregator", "LsfWriter", "main")) {
-    & $gxx -c -O2 -std=c++17 `
+    & $gxx -c -O2 -std=c++17 -Wall -Wextra `
            -I (Join-Path $root "src") `
            -I (Join-Path $root "FFT") `
            -I (Join-Path $tp "include") `
@@ -62,8 +64,10 @@ foreach ($src in @("SdrSource", "FftAnalyzer", "SpectrumAggregator", "LsfWriter"
     if ($LASTEXITCODE -ne 0) { throw "Ошибка компиляции $src.cpp" }
 }
 
-#---- 3. Компоновка (librtlsdr из third_party)
-& $gxx -O2 -o (Join-Path $root "bin\radio_solarography.exe") `
+#---- 3. Компоновка (librtlsdr из third_party).
+#        -static-libgcc/-static-libstdc++ - чтобы exe не требовал
+#        DLL самого MinGW-рантайма на целевой машине
+& $gxx -O2 -static-libgcc -static-libstdc++ -o (Join-Path $root "bin\radio_solarography.exe") `
       (Join-Path $root "build\ExactFFT.o") `
       (Join-Path $root "build\SdrSource.o") `
       (Join-Path $root "build\FftAnalyzer.o") `

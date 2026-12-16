@@ -16,7 +16,7 @@ SpectrumAggregator::SpectrumAggregator(int N, int aggType, uint32_t percentile)
     , aggType_(aggType)
     , pct_(percentile > 100u ? 100u : percentile)
     , count_(0)
-    , sumLin_((size_t)N, 0.0)
+    , sumPow_((size_t)N, 0.0)
     , maxLin_((size_t)N, -1.0)
 {
 }
@@ -24,7 +24,7 @@ SpectrumAggregator::SpectrumAggregator(int N, int aggType, uint32_t percentile)
 void SpectrumAggregator::reset()
 {
     count_ = 0;
-    std::fill(sumLin_.begin(), sumLin_.end(), 0.0);
+    std::fill(sumPow_.begin(), sumPow_.end(), 0.0);
     std::fill(maxLin_.begin(), maxLin_.end(), -1.0);
     samples_.clear();   // память под кадры освободится при следующем push_back
 }
@@ -33,9 +33,9 @@ void SpectrumAggregator::add(const double* magDb)
 {
     switch(aggType_)
     {
-    case 0:     //- Mean: накопление линейных магнитуд
+    case 0:     //- Mean: накопление мощностей (линейная магнитуда^2)
         for(int i = 0; i < N_; ++i)
-            sumLin_[(size_t)i] += pow(10.0, magDb[(size_t)i] / 20.0);
+            sumPow_[(size_t)i] += pow(10.0, magDb[(size_t)i] / 10.0);
         break;
 
     case 1:     //- MaxHold: максимум линейных магнитуд
@@ -67,8 +67,6 @@ void SpectrumAggregator::result(double* outDb) const
     if(count_ == 0)
         return;
 
-    const double floor_ = 1e-8;    // пол -160 дБ, как в FftAnalyzer
-
     if(aggType_ == 2)
     {
         //- Квантиль дБ-значений по окну: индекс отсортированного ряда
@@ -87,12 +85,25 @@ void SpectrumAggregator::result(double* outDb) const
         return;
     }
 
-    //- Mean: линейное среднее; MaxHold: линейный максимум (без деления) -> дБ
-    const std::vector<double>& src = (aggType_ == 0) ? sumLin_ : maxLin_;
-    const double div = (aggType_ == 0) ? (double)count_ : 1.0;
+    //- Mean: среднее по МОЩНОСТЯМ -> 10*log10; MaxHold: максимум
+    //- линейных магнитуд -> 20*log10. Полы соответствуют -160 дБ:
+    //- 1e-8 для магнитуды, 1e-16 для мощности
+    if(aggType_ == 0)
+    {
+        const double floorPow = 1e-16;
+        const double invCount = 1.0 / (double)count_;
+        for(int i = 0; i < N_; ++i)
+        {
+            double val = sumPow_[(size_t)i] * invCount;
+            outDb[(size_t)i] = 10.0 * log10(val > floorPow ? val : floorPow);
+        }
+        return;
+    }
+
+    const double floor_ = 1e-8;
     for(int i = 0; i < N_; ++i)
     {
-        double val = src[(size_t)i] / div;
+        double val = maxLin_[(size_t)i];
         outDb[(size_t)i] = 20.0 * log10(val > floor_ ? val : floor_);
     }
 }

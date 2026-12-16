@@ -58,6 +58,11 @@ public:
     // и приведение к float32 выполняются внутри.
     bool writeRow(const double* magDb, int N);
 
+    // Отметить последнюю записанную строку как неполную (окно
+    // накопления прервано остановкой): в sidecar .json добавляются
+    // поля last_row_partial / last_row_frames / last_row_duration_ms.
+    void markLastRowPartial(uint64_t frames, uint64_t durationMs);
+
     // Сбросить буфер, закрыть бинарный файл, записать sidecar .json.
     void close();
 
@@ -73,6 +78,9 @@ private:
     LsfConfig   cfg_;
     uint64_t    startUnixMs_;
     uint64_t    rowsWritten_;
+    bool        lastRowPartial_;      // последняя строка из неполного окна
+    uint64_t    lastRowFrames_;       // кадров в ней
+    uint64_t    lastRowDurationMs_;   // её фактическая длительность, мс
     std::string lastError_;
     void*       file_;      // FILE*, непрозрачно для заголовка
 };

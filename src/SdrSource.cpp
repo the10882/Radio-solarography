@@ -24,9 +24,11 @@ SdrSource::SdrSource()
     , tail_(0)
     , running_(false)
     , stopRequested_(false)
+    , readerFailed_(false)
     , bytesDropped_(0)
     , framesDelivered_(0)
     , actualCenterFreq_(0)
+    , actualSampleRate_(0)
 {
 }
 
@@ -37,13 +39,29 @@ SdrSource::~SdrSource()
 
 void SdrSource::setError(const std::string& msg)
 {
+    std::lock_guard<std::mutex> lk(errMtx_);
     lastError_ = msg;
 }
 
 bool SdrSource::open(const SdrConfig& cfg)
 {
+    //- Повторный open(): сначала корректно завершить предыдущую сессию
+    //- (иначе присваивание в joinable-поток -> std::terminate)
+    close();
+
     cfg_ = cfg;
-    lastError_.clear();
+    {
+        std::lock_guard<std::mutex> lk(errMtx_);
+        lastError_.clear();
+    }
+
+    //- librtlsdr принимает частоту как uint32: выше - молчаливое усечение
+    if(cfg.centerFreqHz > 0xFFFFFFFFull)
+    {
+        setError("частота " + std::to_string(cfg.centerFreqHz) +
+                 " Гц вне диапазона librtlsdr (макс. 4294967295 Гц)");
+        return false;
+    }
 
     //---- Поиск устройства
     uint32_t count = rtlsdr_get_device_count();
@@ -77,6 +95,11 @@ bool SdrSource::open(const SdrConfig& cfg)
         return false;
     }
 
+    //- Фактическая скорость выборки (тоже квантуется тюнером):
+    //- используется потребителем вместо запрошенной
+    uint32_t ar = rtlsdr_get_sample_rate(dev_);
+    actualSampleRate_ = (ar != 0) ? ar : cfg.sampleRateHz;
+
     if(rtlsdr_set_freq_correction(dev_, cfg.ppmCorrection) != 0)
         setError("Предупреждение: rtlsdr_set_freq_correction() не выполнен");
 
@@ -104,6 +127,7 @@ bool SdrSource::open(const SdrConfig& cfg)
     head_.store(0, std::memory_order_relaxed);
     tail_.store(0, std::memory_order_relaxed);
     stopRequested_.store(false, std::memory_order_relaxed);
+    readerFailed_.store(false, std::memory_order_relaxed);
     running_.store(true, std::memory_order_release);
 
     reader_ = std::thread(&SdrSource::readerLoop, this);
@@ -144,7 +168,11 @@ void SdrSource::readerLoop()
         {
             if(stopRequested_.load(std::memory_order_acquire))
                 break;   // нормальная остановка во время блокирующего чтения
+            //- Сначала фиксируем текст ошибки, потом ставим флаг:
+            //- потребитель по acquire-чтению readerFailed_ увидит
+            //- корректно опубликованный lastError_
             setError("rtlsdr_read_sync() вернул код " + std::to_string(rc));
+            readerFailed_.store(true, std::memory_order_release);
             break;
         }
         if(nRead > 0)
@@ -154,10 +182,22 @@ void SdrSource::readerLoop()
 
 //----------------------------------------------------------------------
 //- Запись данных в кольцевой буфер с вытеснением старых отсчётов.
+//- tail_ пишут ОБЕ стороны (продюсер при вытеснении, потребитель при
+//- чтении), поэтому его продвижение выполняется через CAS-цикл:
+//- ни одна сторона не «откатывает» параллельное продвижение другой.
 //----------------------------------------------------------------------
 void SdrSource::pushData(const uint8_t* data, size_t n)
 {
     const size_t mask = RING_CAPACITY - 1;
+
+    //- Чанк больше всего буфера: храним только последние RING_CAPACITY байт,
+    //- остальные отбрасываем (иначе второй memcpy переполнил бы ring_)
+    if(n > RING_CAPACITY)
+    {
+        bytesDropped_.fetch_add(n - RING_CAPACITY, std::memory_order_relaxed);
+        data += n - RING_CAPACITY;
+        n     = RING_CAPACITY;
+    }
 
     size_t head = head_.load(std::memory_order_relaxed);
     size_t tail = tail_.load(std::memory_order_acquire);
@@ -165,11 +205,21 @@ void SdrSource::pushData(const uint8_t* data, size_t n)
     size_t freeSpace = RING_CAPACITY - (head - tail);
     if(n > freeSpace)
     {
-        // Потребитель не успевает - вытесняем самое старое
+        // Потребитель не успевает - вытесняем самое старое.
+        // tail может параллельно продвинуть потребитель (readFrame),
+        // поэтому CAS: при промахе tail перечитан и вычитаем drop заново.
         size_t drop = n - freeSpace;
-        tail += drop;
+        size_t cur  = tail;
+        for(;;)
+        {
+            size_t want = cur + drop;
+            if(want > head)   //- потребитель уже прочитал почти всё - не даём обогнать head
+                want = head;
+            if(tail_.compare_exchange_weak(cur, want, std::memory_order_release))
+                break;
+            //- при промахе cur == актуальное значение tail_; повтор
+        }
         bytesDropped_.fetch_add(drop, std::memory_order_relaxed);
-        tail_.store(tail, std::memory_order_release);
     }
 
     size_t pos   = head & mask;
@@ -196,6 +246,8 @@ bool SdrSource::readFrame(uint8_t* dst, size_t nComplex, int timeoutMs)
     {
         if(stopRequested_.load(std::memory_order_acquire))
             return false;
+        if(readerFailed_.load(std::memory_order_acquire))
+            return false;   // поток-читалка упал - см. lastError()
         if(std::chrono::steady_clock::now() >= deadline)
             return false;   // таймаут
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
@@ -210,7 +262,38 @@ bool SdrSource::readFrame(uint8_t* dst, size_t nComplex, int timeoutMs)
     if(need > first)
         memcpy(dst + first, &ring_[0], need - first);
 
-    tail_.store(tail + need, std::memory_order_release);
+    //- Продвижение tail_ через CAS: не откатываем параллельный сдвиг
+    //- продюсера при вытеснении (иначе потребитель перечитает данные).
+    //- Если за время копирования продюсер вытеснил хвост так, что
+    //- cur + need > head, копия уже частично перезаписана: ставим tail_
+    //- на head (потребитель «догоняет» продюсера, повторного чтения
+    //- старых байт не будет), а перезаписанные байты учитываем в
+    //- bytesDropped_ (лучше пропуск, чем заведомо неверные данные)
+    {
+        size_t cur = tail;
+        for(;;)
+        {
+            size_t head = head_.load(std::memory_order_acquire);
+            size_t want;
+            size_t lost = 0;
+            if(cur + need <= head)
+            {
+                want = cur + need;
+            }
+            else
+            {
+                want = head;
+                lost = cur - tail;   //- байты, затёртые продюсером до чтения
+            }
+            if(tail_.compare_exchange_weak(cur, want, std::memory_order_release))
+            {
+                if(lost != 0)
+                    bytesDropped_.fetch_add(lost, std::memory_order_relaxed);
+                break;
+            }
+            //- при промахе cur == актуальное значение tail_; повтор
+        }
+    }
     ++framesDelivered_;
     return true;
 }
