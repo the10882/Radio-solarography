@@ -22,9 +22,10 @@
  #define DUMP_NAME "VS_C.dump"
  //------------------------------------
 
+ #include <stdio.h>    // FILE* (GetStreamPointer) - используется всегда
+
 #ifdef DUMP_MODE
 
- #include <stdio.h>
  #ifdef _WIN32
   #include <direct.h>     // Windows: mkdir(path)
  #else

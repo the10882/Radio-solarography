@@ -13,6 +13,7 @@
 
  #include "ExactFFT.h"
  #include <time.h>
+ #include <string.h>   // strcpy/strcat/memset (на Windows их давал windows.h)
 
  #ifdef _WIN32
    #include <windows.h>
