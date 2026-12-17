@@ -56,13 +56,13 @@ bin\                         - готовый exe и DLL
 
 ## Требования
 
-- **Железо:** любой RTL-SDR (RTL2832U + тюнер); драйвер устройства —
+- **Железо:** любой RTL-SDR (RTL2832U + тюнер); драйвер устройства (для Windows) —
   Zadig → WinUSB/libusbK (как для обычного rtl-sdr).
 - **Сборка (Windows):** mingw-w64 (w64devkit); пути к g++ настраиваются
   в `build.ps1`.
 - **Сборка (Linux / Raspberry Pi):** gcc/g++ + `librtlsdr-dev`; скрипт
   `build.sh` (см. раздел «Сборка»).
-- **Чтение LSF:** Python 3 (только стандартная библиотека).
+- **Чтение LSF:** Смотрите https://github.com/the10882/RaSo-viewer.
 
 ## Сборка
 
